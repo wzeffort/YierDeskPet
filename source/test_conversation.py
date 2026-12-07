@@ -24,6 +24,8 @@ class TestConversation(unittest.TestCase):
         for msg in ['晚安','谁先来？','不用自我介绍了','帮我写一段面试自我介绍']:
             h=[('你','做个自我介绍'),('一二','我是一二呀。'),('你',msg)]
             self.assertEqual(ai.finish_reply('布布',h,'我先！'),'我先！')
+        support=ai.make_messages('一二',[('你','第一次做蛋糕就塌了，有点泄气')])[0]['content']
+        self.assertIn('没说的原因不要猜',support)
         self.assertEqual(ai.finish_reply('一二',[('你','在吗')],'一二：在呀！'),'在呀！')
         self.assertEqual(ai.finish_reply('一二',[('你','自我介绍')],'我先！\n我是一二，最喜欢拉着布布去兜风。'),
                          '我先！我是一二，最喜欢拉着布布去兜风。')
