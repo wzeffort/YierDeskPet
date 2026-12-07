@@ -1226,6 +1226,7 @@ class PetWindow(QWidget):
         usage.setCheckable(True)
         settings.aboutToShow.connect(lambda: usage.setChecked(getattr(self, 'usage_enabled', lambda: False)()))
         usage.triggered.connect(lambda enabled: self.set_usage(enabled))
+        settings.addAction("API Key…", lambda: self.chat.group.configure_key())
         settings.addAction("回到屏幕内", self.reset_position)
         menu.addSeparator()
 

@@ -4,6 +4,7 @@ import private_quota
 import sqlite3
 import collections
 import hmac
+import hashlib
 import json
 import os
 import threading
@@ -103,6 +104,12 @@ def generate(actor, history, direction="", memory=None):
     return 503, {"error": "ark_limit"}
 
 
+def chat_auth(header, digest):
+    if not digest or not header.startswith(b"Bearer pet_"):
+        return False
+    return hmac.compare_digest(hashlib.sha256(header[7:]).hexdigest(),digest)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -120,7 +127,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/deskpet-ai/chat":
             return self.output(404, {})
         supplied = self.headers.get("Authorization", "").encode()
-        host_auth = hmac.compare_digest(supplied, ("Bearer " + os.environ["PET_INVITE"]).encode())
+        invite = os.getenv("PET_INVITE", "")
+        host_auth = bool(invite) and hmac.compare_digest(supplied, ("Bearer " + invite).encode())
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 1 <= size <= 20000:
@@ -169,6 +177,8 @@ class Handler(BaseHTTPRequestHandler):
         except (TypeError, ValueError, KeyError):
             return self.output(400, {"error": "input"})
         if not host_auth:
+            if not chat_auth(supplied, os.getenv("PET_CHAT_DIGEST", "")):
+                return self.output(403, {"error": "key_required"})
             try:
                 reason = private_quota.reserve(
                     room_store.DB + ".quota", self.headers.get("X-Pet-Device", ""),

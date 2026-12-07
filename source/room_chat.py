@@ -16,7 +16,7 @@ from PyQt5.QtCore import QTimer, pyqtSignal
 from PyQt5.QtWidgets import QApplication, QInputDialog, QMessageBox, QPushButton
 from group_chat import DATA, URL, INVITE, GroupChat, chat_scene
 
-SESSION = DATA / "room-session.json"
+SESSION = DATA / ("room-session.json" if INVITE.name == "ai-invite.txt" else "development-room.json")
 ERRORS = {"invite": "建房需要房主的 AI 邀请码，可在私聊设置中填写。",
           "nickname": "请用 1～16 个汉字、字母、数字、下划线或短横线，避开角色名和身份名。",
           "nickname_taken": "朋友已使用这个昵称，请换一个。",
@@ -48,6 +48,7 @@ class RoomChat(GroupChat):
     def __init__(self, pet):
         super().__init__(pet)
         self.title.setText("四人房间")
+        self.key_button.hide()
         self.settings.clear()
         self.avatar_revision = -1
         self.avatar_pix = {}

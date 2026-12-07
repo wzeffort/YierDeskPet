@@ -41,7 +41,7 @@ def self_test(report):
     assert actions[1].isChecked() and actions[2].isCheckable()
     settings = actions[3].menu().actions()
     assert [a.text() for a in settings[1:]] == [
-        "实时显示输入文字", "显示剪贴板文字", "允许统计设备版本和在线状态", "回到屏幕内"]
+        "实时显示输入文字", "显示剪贴板文字", "允许统计设备版本和在线状态", "API Key…", "回到屏幕内"]
     assert settings[3].isCheckable() and not settings[3].isChecked()
     assert len(pet_audio.yier_original()) == 229440
     assert pet_audio.yier_phrase("哒"*18, "常") == pet_audio.yier_original()

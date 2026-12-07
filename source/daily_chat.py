@@ -6,6 +6,7 @@ from datetime import datetime
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,
                              QToolButton,QPlainTextEdit,QApplication)
+import chat_keys
 from group_chat import DATA, INVITE, URL, ERRORS, request_reply
 from message_voice import MessageVoice
 
@@ -149,11 +150,18 @@ class DailyChat(QWidget):
     def send(self):
         text=self.entry.text().strip()
         if not text or self.blocked():return
+        if self.transport is request_reply and not (self.token() or chat_keys.read() or chat_keys.read("package")):
+            if not chat_keys.configure(self):return
         self.entry.clear();self.log.appendPlainText("你："+text)
         self.ask(text,False)
 
     def ask(self,text,auto):
         token=self.token()
+        if self.transport is request_reply:
+            if auto and not chat_keys.automatic(token):return
+            if not (token or chat_keys.read() or chat_keys.read("package")):
+                self.status.setText("请右键桌宠 → 设置 → API Key")
+                return
         self.seq+=1;seq=self.seq;self.busy=True
         history=(self.history+[["你",text]])[-9:]
         if not auto:self.history=history;self.stop_voice();self.status.setText("一二正在想…")

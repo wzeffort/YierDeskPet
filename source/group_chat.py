@@ -2,6 +2,8 @@
 import json
 import hashlib
 import secrets
+import chat_keys
+import sys
 import sqlite3
 from contextlib import closing
 import bear_memory
@@ -13,7 +15,7 @@ import time
 from pathlib import Path
 from message_voice import MessageVoice
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from PyQt5.QtCore import Qt, QTimer, QSize, pyqtSignal
 from PyQt5.QtGui import QIcon, QPixmap, QTextCursor, QFontMetrics
@@ -23,12 +25,13 @@ from PyQt5.QtWidgets import (QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
 
 URL = "https://sportmaxshop.oilu.cn/deskpet-ai/chat"
 DATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "YierDeskPet"
-INVITE = DATA / "ai-invite.txt"
+INVITE = DATA / ("ai-invite.txt" if getattr(sys, "frozen", False) else "development-invite.txt")
 PAUSED = DATA / "ai-idle-paused"
 ACTORS = ("一二", "布布")
 TOPICS = ("一起骑小车，车铃响了一下。", "两只熊刚摆好合照的姿势。",
           "一起晃秋千，想跟对方碰一下脚尖。", "吃冰时想跟对方换一小勺。")
-ERRORS = {"minute":"本分钟私聊次数已用完，稍后再试。","day":"今天的免费私聊次数已用完。",
+ERRORS = {"key_required":"请点「API Key」配置个人密钥，或使用有效的专用包。", "bad_key":"个人密钥无效，请重新填写 API Key。",
+          "bad_model":"模型未开通或无权限，请检查模型 ID 和接入点。","minute":"本分钟私聊次数已用完，稍后再试。","day":"今天的免费私聊次数已用完。",
           "device":"设备编号无效，请重启桌宠。","quota_unavailable":"限额服务暂时不可用。","invite": "请用房主的群聊邀请码连接。", "free_mode": "等待房主确认火山方舟安心体验模式。仅免费模式启用后可聊。",
           "busy": "两只熊正忙，稍等一会儿再发。", "ark_limit": "方舟当前额度或频率受限，稍后再试。",
           "ark_unavailable": "方舟暂时无法回答，请检查模型权限、额度或网络。", "network": "暂时连不上群聊服务。"}
@@ -55,12 +58,14 @@ def recipients(text, first):
     return bear_memory.route(text, {}, [first, next(a for a in ACTORS if a != first)])[0]
 
 
-def private_headers(invite):
+def private_headers(invite, package=""):
     headers = {"Content-Type":"application/json"}
     if invite:
         headers["Authorization"] = "Bearer " + invite
     else:
         DATA.mkdir(parents=True,exist_ok=True)
+        if package:
+            headers["Authorization"] = "Bearer " + package
         path = DATA / "private-device.txt"
         if not path.exists():
             try:
@@ -73,11 +78,17 @@ def private_headers(invite):
 
 
 def request_reply(invite, actor, history, memory=None):
+    personal = chat_keys.read()
+    if personal:
+        return chat_keys.direct(personal, actor, history, memory)
+    package = chat_keys.read("package")
+    if not (invite or package):
+        return "", "key_required"
     req = Request(URL, data=json.dumps({"actor": actor, "history": history, "memory": memory or {}},
                                        ensure_ascii=False).encode(),
-                  headers=private_headers(invite))
+                  headers=private_headers(invite, package))
     try:
-        with urlopen(req, timeout=55) as r:
+        with chat_keys.build_opener(chat_keys.NoRedirect()).open(req, timeout=55) as r:
             return json.load(r)["reply"], ""
     except HTTPError as exc:
         try:
@@ -230,6 +241,11 @@ class GroupChat(QWidget):
         top.addWidget(title)
         self.header_layout = top
         top.addStretch()
+        self.key_button = QPushButton("API Key")
+        self.key_button.setAutoDefault(False)
+        self.key_button.setToolTip("设置个人火山方舟密钥")
+        self.key_button.clicked.connect(self.configure_key)
+        top.addWidget(self.key_button)
         more = QToolButton()
         more.setText("···")
         more.setAccessibleName("群聊设置")
@@ -269,7 +285,7 @@ class GroupChat(QWidget):
         self.entry.submitted.connect(self.send)
         compose.addWidget(self.entry)
         row = QHBoxLayout()
-        self.status = QLabel("仅群聊消息会发给火山方舟" if self.invite else "可直接文字私聊，消息会发给火山方舟。建房和私聊朗读需邀请码。")
+        self.status = QLabel(chat_keys.status(self.invite))
         self.status.setObjectName("status")
         self.status.setWordWrap(True)
         row.addWidget(self.status, 1)
@@ -282,6 +298,13 @@ class GroupChat(QWidget):
         compose.addLayout(row)
         layout.addWidget(composer)
         self.arrived.connect(self.accept_reply)
+
+    def configure_key(self):
+        if chat_keys.configure(self):
+            self.epoch += 1
+            self.busy = self.idle_turn = False
+            self.retry_idle = True
+            self.status.setText(chat_keys.status(self.invite))
 
     def pair(self):
         token, ok = QInputDialog.getText(self, "连接桌宠群聊", "输入房主分享的群聊邀请码", QLineEdit.Password)
@@ -507,6 +530,10 @@ class GroupChat(QWidget):
         if len(text) > 400:
             self.status.setText("每条消息最多 400 字，分两条发吧。")
             return
+        if self.transport is request_reply and not (self.invite or chat_keys.read() or chat_keys.read("package")):
+            self.configure_key()
+            if not (chat_keys.read() or chat_keys.read("package")):
+                return
         default = recipients("", self.first)
         try:
             self.private_memory()
@@ -540,7 +567,9 @@ class GroupChat(QWidget):
             self.status.setText("已暂停本轮自动对话。")
 
     def idle_tick(self, allowed):
-        if allowed and self.invite and not self.busy and time.monotonic() >= self.next_reminder:
+        if self.transport is request_reply and not chat_keys.automatic(self.invite):
+            return
+        if allowed and not self.busy and time.monotonic() >= self.next_reminder:
             self.next_reminder = time.monotonic() + 60
             try:
                 self.private_memory()
@@ -556,7 +585,7 @@ class GroupChat(QWidget):
                 pass
         if not allowed:
             self.cancel_idle()
-        elif (not self.busy and self.retry_idle and self.auto.isChecked() and self.invite
+        elif (not self.busy and self.retry_idle and self.auto.isChecked()
               and time.monotonic() >= self.next_idle):
             # Background turns receive an animation topic, never global input or clipboard data.
             topic = bear_memory.duet_topic(self.memory)
