@@ -173,6 +173,45 @@ internal static partial class Launcher {
     }
 #endif
 
+    static void StopForUpdate(Process pet) {
+        if (pet.HasExited) return;
+        using (var signal = EventWaitHandle.OpenExisting(@"Local\YierDeskPet.Update." + pet.Id,
+                System.Security.AccessControl.EventWaitHandleRights.Modify)) {
+            signal.Set();
+        }
+        if (!pet.WaitForExit(15000)) throw new TimeoutException("桌宠仍在退出，未重复启动。");
+    }
+
+    static bool UpdatePet(int current, Release next, Process pet) {
+        bool acquired;
+        using (var gate = new Mutex(true, @"Local\YierDeskPet.UpdateGate", out acquired)) {
+            if (!acquired) return false;
+            try {
+                if (pet.HasExited || next.version <= current) return false;
+                bool installed = Installed(Root) >= next.version;
+                string question = installed ? "新版已安装，现在重启桌宠吗？" :
+                    "发现新版 v" + next.version + "，现在更新吗？安装成功后将自动重启桌宠。";
+                if (MessageBox.Show(question, Title, MessageBoxButtons.YesNo) != DialogResult.Yes) return false;
+                if (!installed) Download(Root, next);
+                if (Installed(Root) < next.version) throw new IOException("未找到已安装的新版本。");
+                if (pet.HasExited) return false;
+                StopForUpdate(pet);
+                return true;
+            } finally { gate.ReleaseMutex(); }
+        }
+    }
+
+    static void ResumeLauncher() {
+        using (var mutex = new Mutex(false, @"Local\YierDeskPet.ReleaseLauncher")) {
+            bool owner;
+            try { owner = mutex.WaitOne(15000); }
+            catch (AbandonedMutexException) { owner = true; }
+            if (!owner) throw new TimeoutException("旧启动器未退出，请稍后打开桌宠。");
+            try { Run(); }
+            finally { mutex.ReleaseMutex(); }
+        }
+    }
+
     static void Run() {
         int version = Installed(Root);
 #if OFFLINE
@@ -190,18 +229,15 @@ internal static partial class Launcher {
                 Release next = null;
                 try { next = Latest(); } catch (Exception) { /* Offline or invalid manifest: keep the installed pet running. */ }
                 if (pet.HasExited) break;
-                if (next != null && next.version > version && MessageBox.Show("发现一二桌宠 v" + next.version + "，现在更新并重启桌宠吗？", Title, MessageBoxButtons.YesNo) == DialogResult.Yes) {
-                    try { Download(Root, next); }
-                    catch (Exception e) { MessageBox.Show(e.Message, "更新失败，当前桌宠可继续使用"); }
-                    if (Installed(Root) == next.version) {
-                        if (!pet.HasExited) {
-                            pet.CloseMainWindow();
-                            if (!pet.WaitForExit(2500)) { pet.Kill(); pet.WaitForExit(); }
+                if (next != null && next.version > version) {
+                    try {
+                        if (UpdatePet(version, next, pet)) {
+                            version = Installed(Root);
+                            var replacement = StartPet(version);
+                            pet.Dispose();
+                            pet = replacement;
                         }
-                        pet.Dispose();
-                        pet = StartPet(next.version);
-                        version = next.version;
-                    }
+                    } catch (Exception e) { MessageBox.Show(e.Message, "更新未完成"); }
                 }
                 if (pet.WaitForExit(10 * 60 * 1000)) break;
             }
@@ -231,17 +267,18 @@ internal static partial class Launcher {
                 Install(root, r);
                 return Installed(root) == r.version ? 0 : 1;
             }
-            if (args.Length == 2 && args[0] == "--manual") {
+            if (args.Length == 3 && args[0] == "--manual") {
                 int current = Int32.Parse(args[1]);
                 var next = Latest();
-                if(next.version <= current) MessageBox.Show("当前已是最新版 v" + current, Title);
-                else if(Installed(Root)>=next.version) MessageBox.Show("新版 v"+next.version+" 已安装，重新打开启动器即可使用。",Title);
-                else if(MessageBox.Show("发现新版 v"+next.version+"，现在下载吗？",Title,MessageBoxButtons.YesNo)==DialogResult.Yes) {
-                    Download(Root,next);
-                    MessageBox.Show("新版已安装，请退出桌宠并重新打开启动器。",Title);
+                if (next.version <= current) MessageBox.Show("当前已是最新版 v" + current, Title);
+                else {
+                    using (var pet = Process.GetProcessById(Int32.Parse(args[2]))) {
+                        if (UpdatePet(current, next, pet)) ResumeLauncher();
+                    }
                 }
                 return 0;
             }
+            if (args.Length > 0) return 2;
             bool owner;
             using (var mutex = new Mutex(true, "Local\\YierDeskPet.ReleaseLauncher", out owner)) {
                 if (owner) Run();

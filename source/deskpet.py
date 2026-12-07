@@ -1342,7 +1342,7 @@ class PetWindow(QWidget):
         from PyQt5.QtWidgets import QMessageBox
         try:
             if getattr(self,"manual_process",None) is None or self.manual_process.poll() is not None:
-                self.manual_process=subprocess.Popen([os.path.join(BASE_DIR,"deskpet-updater.exe"),"--manual",str(BUILD_VERSION)])
+                self.manual_process=subprocess.Popen([os.path.join(BASE_DIR,"deskpet-updater.exe"),"--manual",str(BUILD_VERSION),str(os.getpid())])
         except OSError as exc:
             QMessageBox.warning(self,"检查更新",str(exc))
 
@@ -1403,6 +1403,8 @@ def main():
 
     activation_timer = QTimer(pet)
     activation_timer.timeout.connect(activate_existing)
+    from update_signal import listen
+    activation_timer.timeout.connect(listen(app))
     activation_timer.start(200)
     app.aboutToQuit.connect(lock_sock.close)
 

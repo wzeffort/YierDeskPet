@@ -10,7 +10,7 @@ try {
   $compiler="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
   & $compiler /nologo /target:winexe /out:deskpet-updater.exe /resource:update-public.xml,public.xml /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll UpdateLauncher.cs FileDelta.cs
   if($LASTEXITCODE){throw "launcher build failed"}
-  foreach($check in 'test_pet_metrics','test_story_rotation','test_story_voices','check_daily_chat','check_quota','check_room_nicknames','check_room_avatars'){
+  foreach($check in 'test_update_restart','test_pet_metrics','test_story_rotation','test_story_voices','check_daily_chat','check_quota','check_room_nicknames','check_room_avatars'){
     python "$check.py"
     if($LASTEXITCODE){throw "Failed $check"}
   }
