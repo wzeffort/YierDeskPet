@@ -38,7 +38,11 @@ def self_test(report):
     pet.daily_chat.timer.stop()
     actions = [a for a in pet.tray.contextMenu().actions() if not a.isSeparator()]
     assert [a.text() for a in actions] == ["和一二聊聊…", "静音模式（保留动作和字幕）", "安静模式", "设置", "隐身", "检查更新…", "开机自启", "退出桌宠"]
-    assert actions[1].isChecked() and actions[2].isCheckable() and len(actions[3].menu().actions())==4
+    assert actions[1].isChecked() and actions[2].isCheckable()
+    settings = actions[3].menu().actions()
+    assert [a.text() for a in settings[1:]] == [
+        "实时显示输入文字", "显示剪贴板文字", "允许统计设备版本和在线状态", "回到屏幕内"]
+    assert settings[3].isCheckable() and not settings[3].isChecked()
     assert len(pet_audio.yier_original()) == 229440
     assert pet_audio.yier_phrase("哒"*18, "常") == pet_audio.yier_original()
     for actor in ("bubu", "yier"):
