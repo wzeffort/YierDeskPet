@@ -26,6 +26,16 @@ lock = threading.Lock()
 slots = threading.BoundedSemaphore(3)
 
 
+def count_success(kind):
+    # A local datagram cannot block the AI or speech worker on a network call.
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto(kind, ('127.0.0.1', 18274))
+    except OSError:
+        pass
+
+
 def make_messages(actor, history, direction="", memory=None):
     style = ("开心时会把小发现急着分享给对方，偶尔撒娇，也会察觉布布需要被哄。"
              if actor == "一二" else "常用一个小动作表达关心，也会主动撒娇，请一二哄哄自己。")
@@ -75,6 +85,7 @@ def generate(actor, history, direction="", memory=None):
                 text = json.load(resp)["choices"][0]["message"]["content"].strip()
             if not text:
                 raise ValueError
+            count_success(b"ai")
             return 200, {"reply": text.removeprefix(actor + "：")[:400]}
         except HTTPError as exc:
             try:

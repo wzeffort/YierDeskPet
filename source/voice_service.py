@@ -24,6 +24,16 @@ failed = {}
 lock = threading.Condition()
 
 
+def count_success(kind):
+    # A local datagram cannot block the AI or speech worker on a network call.
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto(kind, ('127.0.0.1', 18274))
+    except OSError:
+        pass
+
+
 def schedule(key, role, line, prepare):
     # Caller holds the condition. Promote a queued preview on an explicit click.
     if key == running or key in manual or (prepare and key in background):
@@ -81,6 +91,7 @@ def worker():
                     out.write(samples)
             with lock:
                 tmp.replace(CACHE / (key + ".wav"))
+                count_success(b"voice")
                 total = 0
                 for file in sorted(CACHE.glob("*.wav"), key=lambda p: p.stat().st_mtime, reverse=True):
                     total += file.stat().st_size

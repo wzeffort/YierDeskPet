@@ -1222,6 +1222,10 @@ class PetWindow(QWidget):
         clip.setChecked(INPUT["clipboard_enabled"])
         clip.toggled.connect(lambda enabled: INPUT.update(clipboard_enabled=enabled))
         settings.aboutToShow.connect(lambda: clip.setChecked(INPUT["clipboard_enabled"]))
+        usage = settings.addAction("允许统计设备版本和在线状态")
+        usage.setCheckable(True)
+        settings.aboutToShow.connect(lambda: usage.setChecked(getattr(self, 'usage_enabled', lambda: False)()))
+        usage.triggered.connect(lambda enabled: self.set_usage(enabled))
         settings.addAction("回到屏幕内", self.reset_position)
         menu.addSeparator()
 
@@ -1380,6 +1384,8 @@ def main():
     pet = PetWindow(bridge)
     pet.chat = ChatWindow(pet, pet.conversation)
     pet.show()
+    from pet_metrics import attach
+    attach(pet, BUILD_VERSION)
     QTimer.singleShot(1200, pet.refresh_installed_art)
     lock_sock.setblocking(False)
 
