@@ -243,7 +243,10 @@ def process_one(reply):
                     memory = bear_memory.read(db, code, owner)
                     bear_memory.remember_reply(memory, actor, body, line)
                     bear_memory.save(db, code, owner, memory)
-                db.execute("INSERT INTO msg(room,who,body,reply_to) VALUES(?,?,?,?)", (code,actor,line,mid))
+                # Keep one complete answer for the next speaker, with individually readable bubbles.
+                for part in line.splitlines():
+                    if part.strip():
+                        db.execute("INSERT INTO msg(room,who,body,reply_to) VALUES(?,?,?,?)", (code,actor,part.strip(),mid))
             else:
                 db.execute("INSERT INTO msg(room,who,body) VALUES(?,?,?)", (code,"提示","两只熊暂时没接上话，你们仍可以聊天。"))
             if status != 200 or step+1 == len(actors):

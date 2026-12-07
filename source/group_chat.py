@@ -629,16 +629,28 @@ class GroupChat(QWidget):
                 self.private_memory(save=True)
             except (OSError, sqlite3.Error):
                 save_failed = True
-        self.context.append([actor, line])
+        parts = [s.strip() for s in line.splitlines() if s.strip()] or [line]
+        self.deliver(epoch, actor, line, parts, save_failed)
+
+    def deliver(self, epoch, actor, answer, parts, save_failed):
+        if epoch != self.epoch or not self.busy:
+            return
+        line = parts[0]
         self.show_line(actor, line, prepare=not self.idle_turn)
+        if len(parts) > 1:
+            self.status.setText(actor + "正在输入…")
+            delay = min(1650, 550 + 36 * len(parts[1]))
+            QTimer.singleShot(delay, lambda: self.deliver(epoch, actor, answer, parts[1:], save_failed))
+            return
+        self.context.append([actor, answer])
         if self.idle_turn and not self.isVisible():
             self.pet.end_story()
         cue = line if self.idle_turn else self.memory_body + " " + line
         self.pet.react(chat_scene(actor, cue), actor + "：" + line)
         if self.queue:
             self.status.setText("等另一只熊接话…")
-            QTimer.singleShot(2000, lambda: self.dispatch(epoch))
+            QTimer.singleShot(random.randint(850, 1550), lambda: self.dispatch(epoch))
         else:
             self.busy = self.idle_turn = False
-            self.status.setText("这次约定未能保存到本机。" if save_failed else "轮到你啦。")
+            self.status.setText("这次约定未能保存到本机。" if save_failed else "")
 

@@ -266,6 +266,21 @@ def self_test(report):
         assert [a for a, _ in calls[before:]] == expected
         if len(expected) == 2:
             assert calls[-1][1][-1] == ["一二", "一二的测试回复"]
+    group.transport = lambda *_: ("我是一二呀！\n走两步就想回头看看布布。", "")
+    group.entry.setPlainText("@一二 自我介绍一下")
+    group.send()
+    QTest.qWait(1800)
+    assert group.transcript[-2:] == [["一二", "我是一二呀！"], ["一二", "走两步就想回头看看布布。"]]
+    assert not group.busy
+    group.entry.setPlainText("@一二 再讲讲")
+    group.send()
+    QTest.qWait(200)
+    group.transport = lambda *_: ("晚安啦。", "")
+    group.entry.setPlainText("@布布 我要睡了")
+    group.send()
+    QTest.qWait(1800)
+    assert group.transcript[-1] == ["布布", "晚安啦。"]
+    group.transport = fake_reply
     group.next_idle = 0
     group.auto.blockSignals(True)
     group.auto.setChecked(True)

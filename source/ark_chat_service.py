@@ -3,6 +3,8 @@ import room_store
 import private_quota
 import sqlite3
 import collections
+import random
+import re
 import hmac
 import hashlib
 import json
@@ -37,6 +39,53 @@ def count_success(kind):
         pass
 
 
+def human_request(history):
+    return next((line for who, line in reversed(history) if who not in ROLES), "")
+
+
+def introduction(text):
+    if re.search(r"不用|不要|别再|别做|跳过|面试|简历|帮我写|替我写|怎么写|我的自我介绍|自我介绍完|我来介绍|先不", text):
+        return False
+    return bool(re.search(r"自我介绍|介绍(?:一下|下|介绍|个|一哈)?(?:你们|你)?自己|介绍一下你们|你们?是(?:谁|哪位)|你俩是谁", text))
+
+
+INTRO = {
+    "一二": ("我是一二，戴黑领结的那个白团子！\n散步的时候我最爱走前面，走两步又得回头，看看布布有没有跟上。",
+           "我叫一二，你也可以喊我 one two 宝～\n我可会挑西瓜了，每个都拍两下，最后还是挑最大的那个。",
+           "我是一二呀！\n有点黏人。就比如现在，我已经把旁边的位置给你腾好啦。"),
+    "布布": ("我叫布布，是那只棕色的小熊。\n我有个小习惯，出门总带两块饼干。一块给一二，另一块嘛……她一般也想尝尝。",
+           "我是布布，一二有时候喊我 nono 哥。\n我喜欢慢慢散步，遇到好看的云就拍下来，等回家给她看。",
+           "我是布布。刚认识的时候话有点少，熟了也挺爱撒娇的。\n比如今天，我就想让一二多拍拍我的脑袋。"),
+}
+
+
+def finish_reply(actor, history, text, direction=""):
+    text = re.sub(r"^\s*" + actor + r"\s*[:：]\s*", "", text).strip()
+    lines = [s.strip() for s in text.splitlines() if s.strip()]
+    request = human_request(history)
+    if not direction and introduction(request) and not re.search(r"只说名字|只说姓名|只要名字|只报名字|几个字|字以内|字之内", request):
+        if len(lines) > 1 and len(lines[0]) <= 7 and "我先" in lines[0]:
+            lines[:2] = [lines[0]+lines[1]]
+        if len("".join(lines)) < 12 or re.fullmatch(r".{0,16}我先(?:来|说|介绍|讲)?.{0,4}", "".join(lines)):
+            options = [v for v in INTRO[actor] if not any(v.splitlines()[-1] in line for _,line in history)]
+            lines = random.choice(options or INTRO[actor]).splitlines()
+        if "一句话" in request:
+            lines = ["".join(lines)]
+        elif len(lines) == 1:
+            split = re.match(r"(.{5,}?[。！？])(.{6,})$", lines[0])
+            if split:
+                lines = list(split.groups())
+    if direction:
+        return "".join(lines)[:400]
+    if len(lines)>3:
+        lines = lines[:2]+["".join(lines[2:])]
+    result = "\n".join(lines)
+    if len(result)>400:
+        stop = max(result.rfind(p,0,400) for p in "。！？!?…")
+        result = result[:stop+1] if stop>=0 else result[:399]+"…"
+    return result
+
+
 def make_messages(actor, history, direction="", memory=None):
     style = ("开心时会把小发现急着分享给对方，偶尔撒娇，也会察觉布布需要被哄。"
              if actor == "一二" else "常用一个小动作表达关心，也会主动撒娇，请一二哄哄自己。")
@@ -45,9 +94,21 @@ def make_messages(actor, history, direction="", memory=None):
                  " 这里是桌宠群聊。真人玩家、一二、布布是不同的人物。按每条消息的发言者理解‘我’；@名字表示收信人。"
                  "真人对你说话时直接称对方‘你’，one two 宝、小宝是一二的爱称，nono 哥是布布的爱称，这些爱称只用于两只熊之间。"
                  "例如真人说‘我要睡了@布布’，要睡的是那位玩家，布布可以说‘晚安呀，明天见。’"
-                 "只用你自己的口吻说一句简短自然的中文，回应上一句；"
+                 "像给熟悉的朋友发微信，说自然的中文。看清最近一条真人消息，先把对方要听的内容讲完。"
+                 "即便另一只熊刚回过，也记得真人问了什么；可以顺着它的细节接话，再说自己的，别重复。"
+                 "打招呼、道晚安可以很短。聊经历、解释或讲故事就多说几句，带点动作、感受和小细节，有头有尾。"
+                 "同一条回复可以有几句话，想停顿时换行，最多分三条消息。别每次都反问、撒娇、喊全名或说教。"
+                 "别只说我先、好呀或等一下就停住。说要讲什么，现在就接着讲完。尽量控制在 200 字内。"
                  "英文名是两只熊取洋气名字的二创小梗，仅作为爱称，别当成官方名字。不要每句都叫昵称或重复口头禅。"
                  "不要写名字前缀、旁白或代替别人回答。看不到屏幕或现实环境，不声称执行动作以外的工具操作。"}]
+    request = human_request(history)
+    if direction or request.startswith(("两只熊自己闲聊。话题：","请一二主动对桌前的真人")):
+        messages[0]["content"] += "这次在演日常小剧场，贴着当前情境轻轻接一小句，不换行。"
+    elif introduction(request):
+        messages[0]["content"] += (
+            "真人想听自我介绍。这一轮就直接说出你自己的名字和一件能让人记住你的小事。"
+            "除非对方要求极简，用两三句说完，可以分两条发。"
+            "如果另一只熊已介绍完，轮到你介绍你自己，别抢着替它说，也别等它再叫你。")
     if memory:
         owner = next((who for who, _ in reversed(history) if who not in ROLES), "你")
         owner = {"你": "真人玩家", "好友": "真人好友", "房主": "真人房主"}.get(owner, owner)
@@ -78,16 +139,17 @@ def generate(actor, history, direction="", memory=None):
         candidates = [m for m in order if paused_until.get((actor, m), 0) <= time.monotonic()]
     for model in candidates:
         payload = {"model": model, "messages": make_messages(actor, history, direction, memory),
-                   "thinking": {"type": "disabled"}, "max_tokens": 160}
+                   "thinking": {"type": "disabled"}, "max_tokens": 480}
         req = Request(URL, data=json.dumps(payload).encode(), headers={
             "Content-Type": "application/json", "Authorization": "Bearer " + os.environ[ROLES[actor][0]]})
         try:
             with urlopen(req, timeout=45) as resp:
                 text = json.load(resp)["choices"][0]["message"]["content"].strip()
+            text = finish_reply(actor, history, text, direction)
             if not text:
                 raise ValueError
             count_success(b"ai")
-            return 200, {"reply": text.removeprefix(actor + "：")[:400]}
+            return 200, {"reply": text}
         except HTTPError as exc:
             try:
                 code = json.load(exc)["error"]["code"]

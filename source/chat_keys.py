@@ -72,16 +72,17 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def direct(key, actor, history, memory):
-    from ark_chat_service import make_messages, URL
+    from ark_chat_service import make_messages, finish_reply, URL
     body = dict(model=read('model') or DEFAULT_MODEL,
                 messages=make_messages(actor,history,memory=memory),
-                thinking={'type':'disabled'},max_tokens=160)
+                thinking={'type':'disabled'},max_tokens=480)
     req = Request(URL,json.dumps(body).encode(),{'Content-Type':'application/json',
                                                 'Authorization':'Bearer '+key})
     try:
         with build_opener(NoRedirect()).open(req,timeout=50) as response:
             line=json.load(response)['choices'][0]['message']['content'].strip()
-            if line:return line.removeprefix(actor+'：')[:400],''
+            line=finish_reply(actor,history,line)
+            if line:return line,''
     except HTTPError as exc:
         if exc.code==401:return '', 'bad_key'
         if exc.code in (402,429):return '', 'ark_limit'
