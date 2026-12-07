@@ -203,7 +203,7 @@ internal static partial class Launcher {
                         version = next.version;
                     }
                 }
-                if (pet.WaitForExit(3600000)) break;
+                if (pet.WaitForExit(10 * 60 * 1000)) break;
             }
         } finally { pet.Dispose(); }
     }
