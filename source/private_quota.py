@@ -21,7 +21,7 @@ def reserve(path, device, peer, forwarded, now=None):
         db.execute("CREATE TABLE IF NOT EXISTS usage_counts (k TEXT PRIMARY KEY, n INTEGER, expires INTEGER)")
         db.execute("DELETE FROM usage_counts WHERE expires <= ?", (now,))
         for scope, value, minute, daily in [
-            ("device", device, 6, 100), ("network", str(address), 15, 400), ("total", "*", 15, 1500)
+            ("device", device, 30, 500), ("network", str(address), 75, 2000), ("total", "*", 75, 7500)
         ]:
             key = scope + hashlib.sha256(value.encode()).hexdigest()
             for suffix, limit, expiry in [("minute", minute, (now//60+1)*60),

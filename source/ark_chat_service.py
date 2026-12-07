@@ -269,7 +269,7 @@ def limited_generate(actor, history, direction="", memory=None):
             now = time.monotonic()
             while recent and now - recent[0] >= 60:
                 recent.popleft()
-            if len(recent) >= 18:
+            if len(recent) >= 90:
                 return 429, {"error": "busy"}
             recent.append(now)
         return generate(actor, history, direction, memory)
