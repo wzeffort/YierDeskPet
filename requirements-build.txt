@@ -1,0 +1,6 @@
+PyQt5==5.15.11
+Pillow>=11,<14
+pyinstaller>=6.12,<7
+pynput>=1.7,<2
+uiautomation>=2.0.20,<3
+comtypes>=1.4,<2
