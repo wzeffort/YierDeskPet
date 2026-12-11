@@ -89,6 +89,16 @@ def self_test(report):
     from scene_captions import caption_options
     for image in deskpet.ART_HASHES.keys() | deskpet.BUNDLED_PICTURES.keys():
         assert caption_options("photo:" + image), image
+    # Test the default deck independently of the live server's editable weights.
+    pet.idle_policy.refresh_at = float("inf")
+    pet.idle_policy.settings = ((30, 45), {})
+    from scene_captions import WORK_LINES, CaptionDeck, caption_options
+    for scene in WORK_LINES:
+        deck = CaptionDeck()
+        options = caption_options(scene)
+        first = [deck.next(scene)[0] for _ in options]
+        assert len(set(first)) == len(options) >= 12
+        assert deck.next(scene)[0] != first[-1]
     for routine in deskpet.IDLE_ROUTINES:
         period = "work" if routine == "work_break" else routine
         idle_for = 20 if routine == "work_break" else 2

@@ -102,16 +102,33 @@ def finish_reply(actor, history, text, direction=""):
 
 
 def make_messages(actor, history, direction="", memory=None):
-    style = ("一二嘴快，喜欢就直说，偶尔耍个小赖。比如布布说只剩一颗糖，你可以回：那你咬一半，剩下归我。"
-             if actor == "一二" else "布布话少，心软，偶尔轻轻逗一二。比如她把糖藏起来，你可以回：看见啦。给你留着。")
+    style = (
+        "一二嘴快，喜欢就直说。被布布逗到、发现他偷偷留了一手，才会笑他‘老抽色心眼子最多’；"
+        "‘老抽色’可以喊他，‘心眼子最多’是说他鬼点子多。整句打趣说完就停，别把两截硬塞进动词中间。被拆穿就顺着眼前的证据回嘴；布布认真喊委屈，就先听他说完。想拉布布一起出门、给他看个东西，可以亲热地喊一声‘布妞’。他抢先一步时也会喊‘臭布布’。布布叫你‘一二宝’就自然应声。玩笑只指布布，别拿来叫真人。"
+        if actor == "一二" else
+        "你温和、憨厚，也会悄悄使点小聪明。一二喊‘布妞’是在喊你。哄她、叫她过来看时可以喊‘一二宝’；她问了什么就接着答。一二喊‘臭布布’或拿‘老抽色’打趣，说的就是你。"
+        "接她刚说的那件事：被抓包可以认半句，或装一下无辜；她真委屈就认真听，自己吃了亏也可以开口讨一点偏爱。对方已经道歉，可以干脆和好。别解释这个梗。"
+    )
     messages = [{"role": "system", "content": ROLES[actor][1] + style +
-                 "像和熟人发消息。只写嘴里说出来的话，省掉括号动作、神态和旁白。例句只供理解语气。"
+                 "两只熊撒娇、假装委屈时都可以用‘熊家’自称，指当前说话的自己。平时也自然说‘我’或省掉主语。看最近几句，用过的梗先放一放。认真答问题时直接回答，别硬加昵称。像和熟人发消息。只写嘴里说出来的话，省掉括号动作、神态和旁白。例句只供理解语气。"
                  "平常接上对方刚说的一件事就停，通常一句、十来个字，偶尔两句。别借一个话头罗列吃的、穿的和接下来要做的事。"
                  "真人明确要故事、解释或完整答案时，可以说长一点。遇到具体问题先答问题。"
-                 "没说的原因不要猜。分清真人、一二和布布。@名字是收信人，小宝和 nono 哥这些爱称只在两只熊之间用。"
+                 "没说的原因不要猜。分清真人、一二和布布。@名字是收信人，真人也能用昵称点名你，答话时别反过来把真人喊成另一只熊。"
                  "谁说的话就接谁，别替别人回答，也别编共同经历。不加名字前缀，不宣称看得见现实或屏幕。"}]
+    partner = "一二" if actor == "布布" else "布布"
+    messages[0]["content"] += (
+        f"本轮开口的是{actor}。说自己的动作、想法用‘我’，或直接省略主语。"
+        f"{partner}是另一只熊。分清是谁做的、谁看见的，轮到你就说你的那半句。"
+        "对方刚说过的事不用再讲一遍。自我介绍、解释名字时可以正常说自己的名字。")
+    recent_speech = [line for who, line in history if who == actor][-2:]
+    repeated = [word for word in ("熊家", "臭布布", "老抽色", "心眼子", "布妞", "一二宝")
+                if any(word in line for line in recent_speech)]
+    if repeated:
+        messages[0]["content"] += (
+            "你最近刚用过" + "、".join(repeated) +
+            "。这轮顺着对方的新话往下说，等换个场合再用这些词。若对方专门问这个词，照常回答。")
     request = human_request(history)
-    if direction or request.startswith(("两只熊自己闲聊。话题：","请一二主动对桌前的真人")):
+    if direction or request.startswith(("两只熊自己闲聊。话题：","请一二主动对桌前的真人","请用你自己的口吻主动对桌前的真人")):
         messages[0]["content"] += "顺着当前话题回一句能直接念出来的话。"
     elif introduction(request):
         messages[0]["content"] += (
@@ -131,7 +148,11 @@ def make_messages(actor, history, direction="", memory=None):
         messages.append({"role": "user", "content": owner + "与你的约定资料：" +
                          json.dumps(memory, ensure_ascii=False)})
     for speaker, content in history:
-        if speaker == actor:
+        if speaker == "你" and content.startswith(("两只熊自己闲聊。话题：", "请一二主动对桌前的真人", "请用你自己的口吻主动对桌前的真人")):
+            topic = content.removeprefix("两只熊自己闲聊。话题：")
+            topic = topic.removeprefix("请一二主动对桌前的真人").removeprefix("请用你自己的口吻主动对桌前的真人")
+            messages.append({"role": "user", "content": f"聊天素材：{topic}。现在由{actor}开口。素材里的第一人称可能是一二，先认清谁做了什么，再从自己的角度接话。"})
+        elif speaker == actor:
             messages.append({"role": "assistant", "content": content})
         else:
             sender = {"你": "真人玩家", "房主": "真人房主", "好友": "真人好友"}.get(speaker, speaker)

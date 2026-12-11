@@ -30,6 +30,39 @@ class TestConversation(unittest.TestCase):
         self.assertEqual(ai.finish_reply('一二',[('你','自我介绍')],'我先！\n我是一二，最喜欢拉着布布去兜风。'),
                          '我先！我是一二，最喜欢拉着布布去兜风。')
 
+    def test_bubu_perspective(self):
+        history = [("你", "两只熊自己闲聊。话题：布布把铁盒藏好了"),
+                   ("一二", "你刚才把铁盒藏哪儿啦？")]
+        messages = ai.make_messages("布布", history)
+        self.assertIn("本轮开口的是布布", messages[0]["content"])
+        self.assertIn("现在由布布开口", messages[1]["content"])
+        self.assertEqual(messages[-1]["content"], "一二说：你刚才把铁盒藏哪儿啦？")
+        for actor in ai.ROLES:
+            self.assertEqual(ai.finish_reply(actor, [("你","你叫什么")], "我叫"+actor+"。"), "我叫"+actor+"。")
+
+    def test_teasing_names(self):
+        from window_roles import choose_actor
+        for name in ("臭布布", "老抽色"):
+            self.assertEqual(choose_actor([("布布","嗯"),("你","@"+name+" 出来啦")]),"布布")
+        from bear_memory import route
+        for actor in ("一二","布布"):
+            self.assertEqual(route("熊家也想去", {}, [actor])[0], [actor])
+
+    def test_affectionate_names(self):
+        from window_roles import choose_actor
+        from bear_memory import route
+        for name, actor, other in (("布妞","布布","一二"), ("一二宝","一二","布布"), ("布布哥","布布","一二")):
+            for message in ("晚安 @"+name, name+"，过来一下"):
+                self.assertEqual(choose_actor([(actor,"嗯"),("你",message)]),actor)
+            self.assertEqual(route("我刚刚看见"+name, {}, [other])[0], [other])
+
+    def test_recent_phrases_belong_to_the_speaker(self):
+        history = [("一二", "臭布布！"), ("布布", "熊家也想听。"), ("你", "后来呢？")]
+        for actor, own, other in (("布布", "熊家", "臭布布"), ("一二", "臭布布", "熊家")):
+            hint = ai.make_messages(actor, history)[0]["content"].split("你最近刚用过")[1]
+            self.assertIn(own, hint)
+            self.assertNotIn(other, hint)
+
     def test_room(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(room,'DB',temp+'/room.sqlite'):
             room.initialize()
@@ -48,6 +81,11 @@ class TestConversation(unittest.TestCase):
             self.assertIn('散步',calls[1][1][-1][1])
             with room.closing(room.connect()) as db:
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM msg WHERE reply_to IS NOT NULL').fetchone()[0],4)
+            for name,actor in (("布妞","布布"),("一二宝","一二")):
+                self.assertEqual(send("@"+name+" 在吗")[0],200)
+                self.assertTrue(room.process_one(reply))
+                self.assertEqual(calls[-1][0],actor)
+                self.assertFalse(room.process_one(reply))
             send('@一二 继续讲')
             def interrupt(*args,**kwargs):
                 send('@布布 改天聊')

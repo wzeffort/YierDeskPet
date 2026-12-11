@@ -1,4 +1,4 @@
 {
   "rotation_seconds": [30, 45],
-  "scene_weights": {"observe": 1}
+  "scene_weights": {"observe": 1, "wife": 1.5}
 }
