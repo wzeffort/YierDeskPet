@@ -41,5 +41,13 @@ with tempfile.TemporaryDirectory() as folder:
     restored=d.DailyChat(p,path);restored.timer.stop()
     assert restored.history==w.history and restored.log.toPlainText()==w.log.toPlainText()
     assert restored.recipient.currentText()=="自动"
+    restored.open_for_chat()
+    restored.entry.setText("保留的草稿")
+    restored.busy=True
+    restored.minimize_chat()
+    restored.accept(restored.seq,"回来再看。","",False,"布布")
+    assert not restored.isVisible() and restored.history[-1]==["布布","回来再看。"]
+    restored.open_for_chat()
+    assert restored.isVisible() and restored.entry.text()=="保留的草稿"
     restored.dismiss();w.dismiss();z.dismiss()
 print("35 slots, boundaries, date, restart, dismissal and reply OK")

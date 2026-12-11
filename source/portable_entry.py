@@ -37,6 +37,20 @@ def self_test(report):
     pet = deskpet.PetWindow(deskpet.InputBridge(), lambda: period)
     pet.daily_chat.timer.stop()
     actions = [a for a in pet.tray.contextMenu().actions() if not a.isSeparator()]
+    open_window=actions.pop(0)
+    assert open_window.text()=="打开聊天小窗"
+    open_window.trigger()
+    assert pet.daily_chat.isVisible() and pet.daily_chat.manual_open
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtTest import QTest
+    QTest.keyClick(pet.daily_chat.entry, Qt.Key_Escape)
+    assert not pet.daily_chat.isVisible()
+    QTest.mouseClick(pet, Qt.LeftButton)
+    assert pet.tap_timer.isActive()
+    QTest.mouseDClick(pet, Qt.LeftButton)
+    QTest.mouseRelease(pet, Qt.LeftButton)
+    assert pet.daily_chat.isVisible() and not pet.tap_timer.isActive()
+    pet.daily_chat.minimize_chat()
     assert [a.text() for a in actions] == ["和一二聊聊…", "静音模式（保留动作和字幕）", "安静模式", "设置", "隐身", "检查更新…", "开机自启", "退出桌宠"]
     assert actions[1].isChecked() and actions[2].isCheckable()
     settings = actions[3].menu().actions()

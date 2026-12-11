@@ -54,6 +54,8 @@ class DailyChat(QWidget):
         try:self.state=json.loads(self.path.read_text("utf8"))
         except (ValueError,OSError):pass
         self.seq=0; self.busy=False; self.history=[]
+        self.manual_open=False
+        self.hidden_seq=None
         self.transport=request_reply
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -66,7 +68,12 @@ class DailyChat(QWidget):
         self.recipient.addItems(["自动","一二","布布"])
         self.recipient.setAccessibleName("回复角色")
         head.addWidget(self.recipient)
-        close=QToolButton();close.setText("×");close.setAccessibleName("收起小窗");close.clicked.connect(self.dismiss);head.addWidget(close)
+        hide_button=QToolButton()
+        hide_button.setText("−")
+        hide_button.setToolTip("隐藏聊天小窗（Esc）")
+        hide_button.setAccessibleName("隐藏聊天小窗")
+        hide_button.clicked.connect(self.minimize_chat)
+        head.addWidget(hide_button)
         self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(200);box.addWidget(self.log)
         self.status=QLabel();self.status.setWordWrap(True);box.addWidget(self.status)
         row=QHBoxLayout();box.addLayout(row)
@@ -98,7 +105,31 @@ class DailyChat(QWidget):
             self.move(max(r.left(),min(p.x(),r.right()-self.width()+1)),max(r.top(),min(p.y()-self.height()-5,r.bottom()-self.height()+1)))
             self.show()
 
+    def open_for_chat(self):
+        self.manual_open=True
+        self.hidden_seq=None
+        self.retract.stop()
+        self.reveal()
+        self.raise_()
+        self.activateWindow()
+        self.entry.setFocus(Qt.OtherFocusReason)
+
+    def minimize_chat(self):
+        self.hidden_seq=self.seq
+        self.manual_open=False
+        self.retract.stop()
+        self.stop_voice()
+        self.hide()
+
+    def keyPressEvent(self,event):
+        if event.key()==Qt.Key_Escape:
+            self.minimize_chat()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
     def dismiss(self):
+        self.manual_open=False
         self.seq+=1;self.busy=False;self.stop_voice();self.hide()
 
     def autohide(self):
@@ -132,9 +163,9 @@ class DailyChat(QWidget):
                     if i not in self.state["used"]:self.state["slots"][i][1]=topic
             self.state["theme"]=3;self.save()
         if self.blocked():
-            if self.isVisible() or self.busy:self.dismiss()
+            if not self.manual_open and self.hidden_seq!=self.seq and (self.isVisible() or self.busy):self.dismiss()
             return
-        if self.busy or (self.pet.chat and self.pet.chat.isVisible()) or self.entry.text().strip() or self.pet.dragging:return
+        if self.manual_open or self.busy or (self.pet.chat and self.pet.chat.isVisible()) or self.entry.text().strip() or self.pet.dragging:return
         if 9<=now.hour<23 and not self.state["announced"]:
             self.state["announced"]=True;self.save()
             self.show_line(f"今天是{now.year}年{now.month}月{now.day}日，星期{'一二三四五六日'[now.weekday()]}。")
@@ -160,7 +191,7 @@ class DailyChat(QWidget):
 
     def show_line(self,line,actor="一二"):
         self.reveal();self.status.clear();self.record(actor,line)
-        self.retract.start(65000)
+        if not self.manual_open:self.retract.start(65000)
         if self.pet.audio.enabled("voice"):
             token=self.token()
             if token:
@@ -172,7 +203,7 @@ class DailyChat(QWidget):
 
     def send(self):
         text=self.entry.text().strip()
-        if not text or self.blocked():return
+        if not text or (not self.manual_open and self.blocked()):return
         if self.transport is request_reply and not (self.token() or chat_keys.read() or chat_keys.read("package")):
             if not chat_keys.configure(self):return
         self.entry.clear()
@@ -206,7 +237,11 @@ class DailyChat(QWidget):
     def accept(self,seq,line,err,auto,actor="一二"):
         if seq!=self.seq:return
         self.busy=False
-        if self.blocked():return
+        if self.hidden_seq==seq:
+            if not err:self.record(actor,line)
+            self.status.setText(ERRORS.get(err,"暂时连不上，稍后再试。") if err else "")
+            return
+        if self.blocked() and not self.manual_open:return
         if auto and (datetime.now().hour not in (9,10,11,14,15,16,17) or (self.pet.chat and self.pet.chat.isVisible())):return
         if err:
             if not auto:self.status.setText(ERRORS.get(err,"暂时连不上，稍后再试。"))

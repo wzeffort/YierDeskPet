@@ -615,13 +615,17 @@ class PetWindow(QWidget):
 
         # 托盘
         self.invisible = False
-        self.setup_tray()
         from daily_chat import DailyChat
         self.daily_chat=DailyChat(self)
+        self.setup_tray()
 
         # 拖拽
         self.drag_offset = QPoint()
         self.dragging = False
+        self.tap_timer = QTimer(self)
+        self.tap_timer.setSingleShot(True)
+        self.tap_timer.setTimerType(Qt.PreciseTimer)
+        self.tap_timer.timeout.connect(self.tap_pet)
         self.press_pos = None
 
         # 开机打卡 + 定位
@@ -996,6 +1000,16 @@ class PetWindow(QWidget):
         elif ev.button() == Qt.RightButton:
             self.show_menu(ev.globalPos())
 
+    def mouseDoubleClickEvent(self, ev):
+        if ev.button() == Qt.LeftButton:
+            self.tap_timer.stop()
+            self.press_pos = None
+            self.dragging = False
+            self.daily_chat.open_for_chat()
+            ev.accept()
+        else:
+            super().mouseDoubleClickEvent(ev)
+
     def show_menu(self, gpos):
         menu = QMenu(self)
         menu.setStyleSheet("""
@@ -1044,8 +1058,8 @@ class PetWindow(QWidget):
                 self.keep_on_screen()
                 self.base_pos = self.pos()
                 self.save_pos()
-            else:
-                self.tap_pet()
+            elif self.press_pos is not None:
+                self.tap_timer.start(QApplication.doubleClickInterval())
             self.dragging = False
             self.press_pos = None
             self.base_pos = self.pos()
@@ -1179,6 +1193,7 @@ class PetWindow(QWidget):
             self.chat.entry.setFocus()
 
     def populate_menu(self, menu):
+        menu.addAction("打开聊天小窗", self.daily_chat.open_for_chat)
         menu.addAction("和一二聊聊…", self.open_chat)
         mute = menu.addAction("静音模式（保留动作和字幕）")
         mute.setCheckable(True)
