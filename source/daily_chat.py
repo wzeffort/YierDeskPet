@@ -5,7 +5,7 @@ import threading
 from datetime import datetime
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,
-                             QComboBox,QToolButton,QPlainTextEdit,QApplication)
+                             QToolButton,QPlainTextEdit,QApplication)
 import chat_keys
 from group_chat import DATA, INVITE, URL, ERRORS, request_reply, window_reply
 from window_roles import choose_actor
@@ -64,10 +64,6 @@ class DailyChat(QWidget):
         frame.setStyleSheet("QFrame#card{background:rgba(255,248,242,236);border:1px solid #d5c4b9;border-radius:14px} QLabel,QPlainTextEdit,QLineEdit,QToolButton{color:#49372e} QPlainTextEdit{background:transparent;border:0} QLineEdit{background:white;border:1px solid #d7c3b7;padding:5px;border-radius:7px}")
         box=QVBoxLayout(frame); head=QHBoxLayout();box.addLayout(head)
         head.addWidget(QLabel("桌宠小窗"));head.addStretch()
-        self.recipient=QComboBox()
-        self.recipient.addItems(["自动","一二","布布"])
-        self.recipient.setAccessibleName("回复角色")
-        head.addWidget(self.recipient)
         hide_button=QToolButton()
         hide_button.setText("−")
         hide_button.setToolTip("隐藏聊天小窗（Esc）")
@@ -77,7 +73,7 @@ class DailyChat(QWidget):
         self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(200);box.addWidget(self.log)
         self.status=QLabel();self.status.setWordWrap(True);box.addWidget(self.status)
         row=QHBoxLayout();box.addLayout(row)
-        self.entry=QLineEdit();self.entry.setPlaceholderText("跟一二或布布说句话…");self.entry.setMaxLength(400);row.addWidget(self.entry)
+        self.entry=QLineEdit();self.entry.setPlaceholderText("说句话，或 @一二、@布布…");self.entry.setMaxLength(400);row.addWidget(self.entry)
         send=QToolButton();send.setText("发送");row.addWidget(send);send.clicked.connect(self.send);self.entry.returnPressed.connect(self.send)
         self.voice_button=QToolButton(self);self.voice_button.hide()
         self.transcript_path=self.path.with_name("daily-window-history.json")
@@ -218,17 +214,15 @@ class DailyChat(QWidget):
                 return
         self.seq+=1;seq=self.seq;self.busy=True
         history=(self.history+[["你",text]])[-9:]
-        choice=self.recipient.currentText()
-        target="auto" if auto or choice=="自动" else choice
         if not auto:
             self.stop_voice();self.status.setText("正在想…");self.record("你",text)
         def work():
-            actor=target
+            actor="auto"
             try:
                 if self.transport is request_reply:
-                    actor,line,err=window_reply(token,target,history,proactive=auto)
+                    actor,line,err=window_reply(token,actor,history,proactive=auto)
                 else:
-                    if actor=="auto":actor=choose_actor(history,auto)
+                    actor=choose_actor(history,auto)
                     line,err=self.transport(token,actor,history)
             except Exception:line,err="","network"
             self.finished.emit(seq,line,err,auto,actor)

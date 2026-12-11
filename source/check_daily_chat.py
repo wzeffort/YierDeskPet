@@ -34,13 +34,14 @@ with tempfile.TemporaryDirectory() as folder:
     w.token=lambda:'mock'
     del w.ask
     w.transport=lambda *args:("我在听。","")
-    w.entry.setText("一二，你好");w.send();QTest.qWait(180)
+    w.entry.setText("@一二 你好");w.send();QTest.qWait(180)
     assert "一二：我在听。" in w.log.toPlainText()
-    w.entry.setText("布布，早呀");w.send();QTest.qWait(180)
+    w.entry.setText("早呀 @布布");w.send();QTest.qWait(180)
     assert "布布：我在听。" in w.log.toPlainText()
     restored=d.DailyChat(p,path);restored.timer.stop()
     assert restored.history==w.history and restored.log.toPlainText()==w.log.toPlainText()
-    assert restored.recipient.currentText()=="自动"
+    from PyQt5.QtWidgets import QComboBox
+    assert not restored.findChildren(QComboBox)
     restored.open_for_chat()
     restored.entry.setText("保留的草稿")
     restored.busy=True
