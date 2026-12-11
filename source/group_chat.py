@@ -78,26 +78,36 @@ def private_headers(invite, package=""):
 
 
 def request_reply(invite, actor, history, memory=None):
+    _, line, error = window_reply(invite, actor, history, memory)
+    return line, error
+
+
+def window_reply(invite, actor, history, memory=None, proactive=False):
+    from window_roles import choose_actor
+
     personal = chat_keys.read()
     if personal:
-        return chat_keys.direct(personal, actor, history, memory)
+        if actor == "auto":
+            actor = choose_actor(history, proactive)
+        return (actor, *chat_keys.direct(personal, actor, history, memory))
     package = chat_keys.read("package")
     if not (invite or package):
-        return "", "key_required"
-    req = Request(URL, data=json.dumps({"actor": actor, "history": history, "memory": memory or {}},
+        return actor, "", "key_required"
+    req = Request(URL, data=json.dumps({"actor": actor, "history": history, "memory": memory or {}, "proactive": proactive},
                                        ensure_ascii=False).encode(),
                   headers=private_headers(invite, package))
     try:
         with chat_keys.build_opener(chat_keys.NoRedirect()).open(req, timeout=55) as r:
-            return json.load(r)["reply"], ""
+            result = json.load(r)
+            return result.get("actor", actor), result["reply"], ""
     except HTTPError as exc:
         try:
             reason = json.load(exc)["error"]
         except (ValueError, KeyError, TypeError):
             reason = "network"
-        return "", reason
+        return actor, "", reason
     except (OSError, ValueError, KeyError):
-        return "", "network"
+        return actor, "", "network"
 
 
 class Composer(QPlainTextEdit):

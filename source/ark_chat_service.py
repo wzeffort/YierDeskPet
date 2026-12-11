@@ -1,4 +1,5 @@
 """Private desktop-pet relay. Run on loopback behind the existing HTTPS site."""
+import window_roles
 import room_store
 import private_quota
 import sqlite3
@@ -59,8 +60,16 @@ INTRO = {
 }
 
 
+# Strip leading stage directions while preserving parentheses inside ordinary speech.
+STAGE_DIRECTION = re.compile(r"^\s*(?:（[^（）\n]{1,120}）|\([^()\n]{1,120}\))\s*(?=\S)")
+DETAIL_REQUEST = re.compile(r"详细|仔细讲|解释|怎么做|为什么|讲.{0,6}故事|写.{0,6}(?:信|诗|文章)|步骤|展开说")
+
+def wants_detail(history, direction):
+    return not direction and bool(DETAIL_REQUEST.search(human_request(history)))
+
 def finish_reply(actor, history, text, direction=""):
     text = re.sub(r"^\s*" + actor + r"\s*[:：]\s*", "", text).strip()
+    text = STAGE_DIRECTION.sub("", text)
     lines = [s.strip() for s in text.splitlines() if s.strip()]
     request = human_request(history)
     if not direction and introduction(request) and not re.search(r"只说名字|只说姓名|只要名字|只报名字|几个字|字以内|字之内", request):
@@ -75,8 +84,14 @@ def finish_reply(actor, history, text, direction=""):
             split = re.match(r"(.{5,}?[。！？])(.{6,})$", lines[0])
             if split:
                 lines = list(split.groups())
-    if direction:
-        return "".join(lines)[:400]
+    if not wants_detail(history, direction) and (direction or not introduction(request)):
+        speech = "".join(lines)
+        if len(speech) > 38:
+            for match in re.finditer(r"[。！？!?…]+[”’]?", speech):
+                if match.end() >= 5:
+                    speech = speech[:match.end()]
+                    break
+        return speech[:400]
     if len(lines)>3:
         lines = lines[:2]+["".join(lines[2:])]
     result = "\n".join(lines)
@@ -87,32 +102,23 @@ def finish_reply(actor, history, text, direction=""):
 
 
 def make_messages(actor, history, direction="", memory=None):
-    style = ("开心时会把小发现急着分享给对方，偶尔撒娇，也会察觉布布需要被哄。"
-             if actor == "一二" else "常用一个小动作表达关心，也会主动撒娇，请一二哄哄自己。")
+    style = ("一二嘴快，喜欢就直说，偶尔耍个小赖。比如布布说只剩一颗糖，你可以回：那你咬一半，剩下归我。"
+             if actor == "一二" else "布布话少，心软，偶尔轻轻逗一二。比如她把糖藏起来，你可以回：看见啦。给你留着。")
     messages = [{"role": "system", "content": ROLES[actor][1] + style +
-                 "先接住对方正在说的具体事情，别总往零食、抱抱上扯。刚被取昵称就用自己的语气应一声。"
-                 " 这里是桌宠群聊。真人玩家、一二、布布是不同的人物。按每条消息的发言者理解‘我’；@名字表示收信人。"
-                 "真人对你说话时直接称对方‘你’，one two 宝、小宝是一二的爱称，nono 哥是布布的爱称，这些爱称只用于两只熊之间。"
-                 "例如真人说‘我要睡了@布布’，要睡的是那位玩家，布布可以说‘晚安呀，明天见。’"
-                 "像给熟悉的朋友发微信，说自然的中文。看清最近一条真人消息，先把对方要听的内容讲完。"
-                 "即便另一只熊刚回过，也记得真人问了什么；可以顺着它的细节接话，再说自己的，别重复。"
-                 "打招呼、道晚安可以很短。平时一两句就够，解释事情、讲故事时把来龙去脉说完。"
-                 "对方委屈或泄气时，先回应他具体在意的事。没说的原因不要猜，更别用‘你肯定是’给人下结论。"
-                 "聊真人遇到的事时，把话题留给他，不急着讲自己的经历。像口头聊天，少用叠词、形容词和夸张比喻。"
-                 "人物动作要合理，物品用普通叫法。除非人家想听故事，别编昨天发生的意外或两人过去的共同经历。"
-                 "同一条回复可以有几句话，想停顿时换行，最多分三条消息。别每次都反问、撒娇、喊全名或说教。"
-                 "别只说我先、好呀或等一下就停住。说要讲什么，现在就接着讲完。尽量控制在 200 字内。"
-                 "英文名是两只熊取洋气名字的二创小梗，仅作为爱称，别当成官方名字。不要每句都叫昵称或重复口头禅。"
-                 "不要写名字前缀、旁白或代替别人回答。看不到屏幕或现实环境，不声称执行动作以外的工具操作。"}]
+                 "像和熟人发消息。只写嘴里说出来的话，省掉括号动作、神态和旁白。例句只供理解语气。"
+                 "平常接上对方刚说的一件事就停，通常一句、十来个字，偶尔两句。别借一个话头罗列吃的、穿的和接下来要做的事。"
+                 "真人明确要故事、解释或完整答案时，可以说长一点。遇到具体问题先答问题。"
+                 "没说的原因不要猜。分清真人、一二和布布。@名字是收信人，小宝和 nono 哥这些爱称只在两只熊之间用。"
+                 "谁说的话就接谁，别替别人回答，也别编共同经历。不加名字前缀，不宣称看得见现实或屏幕。"}]
     request = human_request(history)
     if direction or request.startswith(("两只熊自己闲聊。话题：","请一二主动对桌前的真人")):
-        messages[0]["content"] += "这次在演日常小剧场，贴着当前情境轻轻接一小句，不换行。"
+        messages[0]["content"] += "顺着当前话题回一句能直接念出来的话。"
     elif introduction(request):
         messages[0]["content"] += (
             "真人想听自我介绍。这一轮就直接说出你自己的名字和一个平时的小习惯。"
             "不必逐项描述毛色、衣服和五官。比如一二可以聊自己怎么给布布取英文名，布布可以聊被叫这个名字时的反应。"
             "如果前面另一只熊讲了一件事，优先接同一件事，补上你这边的看法，不要又另起一个小故事。"
-            "除非对方要求极简，用两三句说完，可以分两条发。"
+            "报名字、带一句自己的特点就好。"
             "如果另一只熊已介绍完，轮到你介绍你自己，别抢着替它说，也别等它再叫你。")
     if memory:
         owner = next((who for who, _ in reversed(history) if who not in ROLES), "你")
@@ -131,7 +137,7 @@ def make_messages(actor, history, direction="", memory=None):
             sender = {"你": "真人玩家", "房主": "真人房主", "好友": "真人好友"}.get(speaker, speaker)
             messages.append({"role": "user", "content": sender + "说：" + content})
     if direction:
-        messages.append({"role": "user", "content": "本轮表演提示（勿复述）：" + direction})
+        messages.append({"role": "user", "content": "这一轮聊什么（勿复述）：" + direction})
     return messages
 
 
@@ -144,7 +150,7 @@ def generate(actor, history, direction="", memory=None):
         candidates = [m for m in order if paused_until.get((actor, m), 0) <= time.monotonic()]
     for model in candidates:
         payload = {"model": model, "messages": make_messages(actor, history, direction, memory),
-                   "thinking": {"type": "disabled"}, "max_tokens": 480}
+                   "thinking": {"type": "disabled"}, "max_tokens": 480 if wants_detail(history, direction) else 120}
         req = Request(URL, data=json.dumps(payload).encode(), headers={
             "Content-Type": "application/json", "Authorization": "Bearer " + os.environ[ROLES[actor][0]]})
         try:
@@ -233,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
             memory = data.get("memory", {})
             if not isinstance(memory, dict) or len(json.dumps(memory, ensure_ascii=False)) > 1800:
                 raise ValueError
-            if actor not in ROLES or not isinstance(history, list) or not 1 <= len(history) <= 10:
+            if actor not in (*ROLES, "auto") or not isinstance(history, list) or not 1 <= len(history) <= 10:
                 raise ValueError
             for entry in history:
                 if not isinstance(entry, list) or len(entry) != 2:
@@ -256,7 +262,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.output(400, {"error": "address"})
             if reason:
                 return self.output(403 if reason == "device" else 429, {"error": reason})
-        return self.output(*limited_generate(actor, history, memory=memory))
+        if actor == "auto":
+            actor = window_roles.choose_actor(history, data.get("proactive") is True)
+        status, result = limited_generate(actor, history, memory=memory)
+        if status == 200:
+            result = dict(result, actor=actor)
+        return self.output(status, result)
 
 
 def limited_generate(actor, history, direction="", memory=None):

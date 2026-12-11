@@ -1,0 +1,4 @@
+{
+  "rotation_seconds": [30, 45],
+  "scene_weights": {"observe": 1}
+}

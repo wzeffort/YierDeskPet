@@ -36,5 +36,10 @@ with tempfile.TemporaryDirectory() as folder:
     w.transport=lambda *args:("我在听。","")
     w.entry.setText("一二，你好");w.send();QTest.qWait(180)
     assert "一二：我在听。" in w.log.toPlainText()
-    w.dismiss();z.dismiss()
+    w.entry.setText("布布，早呀");w.send();QTest.qWait(180)
+    assert "布布：我在听。" in w.log.toPlainText()
+    restored=d.DailyChat(p,path);restored.timer.stop()
+    assert restored.history==w.history and restored.log.toPlainText()==w.log.toPlainText()
+    assert restored.recipient.currentText()=="自动"
+    restored.dismiss();w.dismiss();z.dismiss()
 print("35 slots, boundaries, date, restart, dismissal and reply OK")

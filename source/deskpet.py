@@ -50,7 +50,7 @@ FRAME_SIZE = 220        # 帧最大边（素材原始尺寸）
 TYPING_WINDOW = 4.5
 WORK_NOTICE_SECONDS = 0.9
 # 空闲观察
-IDLE_OBSERVE_SEC = 45
+from idle_policy import IdlePolicy
 IDLE_CHAT_SECONDS = 24
 # Each routine starts with bundled scenes; personal animations join when installed.
 REST_PERIODS = {"sleep", "stir", "wake"}
@@ -534,7 +534,7 @@ class PetWindow(QWidget):
         self.last_typing_tap = 0.0
         self.work_notice_until = 0.0
         self.quiet_mode = False
-        self.idle_observed = False
+        self.idle_policy = IdlePolicy()
         self.started_at = time.time()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
                             | Qt.Tool)
@@ -586,7 +586,6 @@ class PetWindow(QWidget):
         self.temp_scene = None        # 临时动画(观察/彩蛋/typing/盖章)
         self.temp_until = 0.0
         self.observe_phase = 0        # 0无 1观察中 2布布呢 3地铁 4赚钱
-        self.next_observe_at = time.time() + random.uniform(15*60, 30*60)
         self.next_rotate_at = 0.0
         self.idle_period = None
         self.idle_context = None
@@ -777,6 +776,7 @@ class PetWindow(QWidget):
     def show_idle(self, period, idle_for, now):
         # Only reconsider activity at a scene boundary, so moving the mouse
         # while reading never makes the pet flicker between routines.
+        self.idle_policy.refresh()
         if self.idle_period != period or now >= self.next_rotate_at:
             context = "work_break" if period == "work" and idle_for >= 12 else period
             if self.idle_context != context or not self.idle_queue:
@@ -787,13 +787,14 @@ class PetWindow(QWidget):
                             choices.append("photo:" + name)
                     else:
                         choices.append(name)
+                choices = self.idle_policy.deck(choices)
                 random.shuffle(choices)
                 if len(choices) > 1 and choices[-1] == self.pool_scene:
                     choices[0], choices[-1] = choices[-1], choices[0]
                 self.idle_queue = choices
             self.pool_scene = self.idle_queue.pop()
             self.idle_context, self.idle_period = context, period
-            self.next_rotate_at = now + random.uniform(30, 45)
+            self.next_rotate_at = now + random.uniform(*self.idle_policy.settings[0])
         self.play_scene(self.pool_scene)
         if self.current_scene != self.pool_scene:
             self.pool_scene = IDLE_ROUTINES[period][0]
@@ -887,10 +888,8 @@ class PetWindow(QWidget):
             if now >= self.next_greeting and self.next_line_at is None and not chatting:
                 self.next_greeting = now + 600
                 self.last_pet_tap = 0.0
-                self.react("observe", "一二：你回来啦！我正拿放大镜找布布呢。")
+                self.react("main", "一二：回来啦，等你呢。")
                 return
-        if idle_for <= IDLE_OBSERVE_SEC:
-            self.idle_observed = False
 
         # 1. 临时动画进行中
         if self.temp_scene and now < self.temp_until:
@@ -913,22 +912,9 @@ class PetWindow(QWidget):
             elif (ended, self.observe_phase) in (("subway", 3), ("wife", 4)):
                 # 两条互动链播放完毕，恢复基础场景。
                 self.observe_phase = 0
-                self.next_observe_at = now + random.uniform(15*60, 30*60)
             # 其他临时结束 → 回基础场景（下方逻辑处理）
 
         # 2. 打字联动（工作时段；吃饭也敲键盘哈哈）
-        # Automatic observation has lower priority than typing and explicit actions.
-        if period == "work" and self.observe_phase == 0:
-            if now >= self.next_observe_at:
-                self.observe_phase = 1
-                self.play_temp("observe", 5.0)
-                return
-            if idle_for > IDLE_OBSERVE_SEC and not self.idle_observed:
-                self.idle_observed = True
-                self.observe_phase = 1
-                self.play_temp("observe", 5.0)
-                return
-
         # 避免小剧场开始前短暂插播另一张闲置图。
         if (self.current_scene == self.pool_scene and self.idle_period == period
                 and not chatting and now >= self.next_rotate_at
@@ -1139,7 +1125,7 @@ class PetWindow(QWidget):
 
     @staticmethod
     def story_fallback(line):
-        return "wife" if line.startswith("布布：") else "observe"
+        return "wife" if line.startswith("布布：") else "main"
 
     def get_story_art(self):
         if all((ART_DIR / name).is_file() for name in ART_HASHES):

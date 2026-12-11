@@ -5,9 +5,10 @@ import threading
 from datetime import datetime
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,
-                             QToolButton,QPlainTextEdit,QApplication)
+                             QComboBox,QToolButton,QPlainTextEdit,QApplication)
 import chat_keys
-from group_chat import DATA, INVITE, URL, ERRORS, request_reply
+from group_chat import DATA, INVITE, URL, ERRORS, request_reply, window_reply
+from window_roles import choose_actor
 from message_voice import MessageVoice
 
 CARE = ("陪对方把今天的事一件件做","忙过一阵后把肩膀放下来","在键盘旁留一块伸懒腰的位置","倒杯水顺便喘口气","事情没做完也能歇一小会儿","眼睛离开屏幕看看远处","陪对方安静坐一分钟","把难办的事拆成小小一步","开会后给耳朵放个假","手指累了就松开鼠标","不用每条消息都秒回","快到饭点想给对方留个座","让一件小小的完成也值得开心","事情一多先挑一件就够","给自己留两口热茶的时间","说错一句话也不用一直惦记","实在没精神就把节奏放慢一点","忙的时候也配吃一口喜欢的点心","想发呆就陪着发呆","快收工时给今天画个小句号","今天普通一点也没关系","没有力气聊天也可以靠一会儿","手边杂事太多时先清出杯垫的位置","留一小段什么都不用做的空当","午后的困意可以被温柔对待","不必拿别人的进度催自己")
@@ -16,7 +17,7 @@ STORY = ("布布说不吃最后一颗草莓，却悄悄洗好放进我的碗","�
 FREE = ("如果月亮开了一家裁缝铺","自创一道有声音的甜点","给影子写一句台词","小熊电台的一条奇闻","猜一种只有三秒钟的魔法","如果蘑菇也有门牌号","把一个普通词说成谜面","给想象中的岛屿取名","写一行关于雨的歪诗","最想收藏哪种声音","一本书里夹着神秘车票","把日落设计成冰淇淋","发明一场只有云能参加的比赛","猜猜星星的口袋里有什么","问一只蜗牛旅行会带什么","给气泡画一幅自画像","替小鸟开一份晚餐菜单","假如颜色可以互寄明信片")
 GUIDES = {"关心":"像熟悉的朋友那样给一点陪伴。不要断言对方正在工作、疲惫或心情不好；不说教，不要求打卡，通常不用问句。",
           "摸鱼":"轻松随口聊一个小发现，让人接得上，也可以只听着笑。不用每次都提醒休息。",
-          "小故事":"用第一人称分享你和布布的一件小事，讲清动作，顺口说一个当时的感受或后来才懂的细节。不要分析用户，也别把用户当布布。",
+          "小故事":"用第一人称分享你和另一只熊的一件小事，讲清动作，顺口说一个当时的感受或后来才懂的细节。不要分析用户，也别把用户当布布。",
           "随机":"自由发挥一个俏皮的想法、小谜语或脑洞。只聊这个话题，不转成工作、休息或关心提醒。"}
 def daily_topics(rng=random):
     pools=[rng.sample(pool,n) for pool,n in ((CARE,13),(BREAK,9),(STORY,7),(FREE,6))]
@@ -29,7 +30,7 @@ def daily_topics(rng=random):
 
 def opener(topic):
     kind,_,detail=topic.partition("｜")
-    return "请一二主动对桌前的真人轻声聊一两句。"+GUIDES.get(kind,GUIDES["摸鱼"])+"灵感："+(detail or kind)+"。不要复述提示或加角色名前缀。"
+    return "请用你自己的口吻主动对桌前的真人轻声聊一两句。"+GUIDES.get(kind,GUIDES["摸鱼"])+"灵感："+(detail or kind)+"。不要复述提示或加角色名前缀。"
 
 def new_day(day,rng=random):
     topics=daily_topics(rng)
@@ -44,7 +45,7 @@ def due(state,second):
                  at<=second<min(at+90,(12 if i<15 else 18)*3600)),None)
 
 class DailyChat(QWidget):
-    finished=pyqtSignal(int,str,str,bool)
+    finished=pyqtSignal(int,str,str,bool,str)
     def __init__(self,pet, path=None):
         super().__init__(None,Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint)
         self.pet=pet
@@ -60,14 +61,27 @@ class DailyChat(QWidget):
         frame=QFrame();frame.setObjectName("card");outer.addWidget(frame)
         frame.setStyleSheet("QFrame#card{background:rgba(255,248,242,236);border:1px solid #d5c4b9;border-radius:14px} QLabel,QPlainTextEdit,QLineEdit,QToolButton{color:#49372e} QPlainTextEdit{background:transparent;border:0} QLineEdit{background:white;border:1px solid #d7c3b7;padding:5px;border-radius:7px}")
         box=QVBoxLayout(frame); head=QHBoxLayout();box.addLayout(head)
-        head.addWidget(QLabel("一二的小窗"));head.addStretch()
+        head.addWidget(QLabel("桌宠小窗"));head.addStretch()
+        self.recipient=QComboBox()
+        self.recipient.addItems(["自动","一二","布布"])
+        self.recipient.setAccessibleName("回复角色")
+        head.addWidget(self.recipient)
         close=QToolButton();close.setText("×");close.setAccessibleName("收起小窗");close.clicked.connect(self.dismiss);head.addWidget(close)
-        self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(22);box.addWidget(self.log)
+        self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(200);box.addWidget(self.log)
         self.status=QLabel();self.status.setWordWrap(True);box.addWidget(self.status)
         row=QHBoxLayout();box.addLayout(row)
-        self.entry=QLineEdit();self.entry.setPlaceholderText("跟一二说句话…");self.entry.setMaxLength(400);row.addWidget(self.entry)
+        self.entry=QLineEdit();self.entry.setPlaceholderText("跟一二或布布说句话…");self.entry.setMaxLength(400);row.addWidget(self.entry)
         send=QToolButton();send.setText("发送");row.addWidget(send);send.clicked.connect(self.send);self.entry.returnPressed.connect(self.send)
         self.voice_button=QToolButton(self);self.voice_button.hide()
+        self.transcript_path=self.path.with_name("daily-window-history.json")
+        try:
+            turns=json.loads(self.transcript_path.read_text("utf8"))
+            self.history=[[who,line] for who,line in turns[-200:]
+                          if who in ("你","一二","布布") and isinstance(line,str)]
+        except (ValueError,OSError,TypeError):
+            self.history=[]
+        for who,line in self.history:
+            self.log.appendPlainText(who+"："+line)
         self.resize(300,215)
         self.finished.connect(self.accept)
         self.retract=QTimer(self);self.retract.setSingleShot(True)
@@ -134,17 +148,26 @@ class DailyChat(QWidget):
         try:return INVITE.read_text("utf8").strip()
         except OSError:return ""
 
-    def show_line(self,line):
-        self.reveal();self.log.appendPlainText("一二："+line)
+    def record(self,who,line):
+        self.history=(self.history+[[who,line]])[-200:]
+        self.log.appendPlainText(who+"："+line)
+        try:
+            tmp=self.transcript_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.history,ensure_ascii=False),"utf8")
+            tmp.replace(self.transcript_path)
+        except OSError:
+            self.status.setText("本次记录未能保存到电脑。")
+
+    def show_line(self,line,actor="一二"):
+        self.reveal();self.status.clear();self.record(actor,line)
         self.retract.start(65000)
-        self.history=(self.history+[["一二",line]])[-8:];self.status.clear()
         if self.pet.audio.enabled("voice"):
             token=self.token()
             if token:
                 if not hasattr(self.pet,"message_voice"):self.pet.message_voice=MessageVoice(self.pet)
                 voice=self.pet.message_voice
                 if voice.button not in (None,self.voice_button):return
-                self.stop_voice();voice.toggle(self.voice_button,self.status,"一二",line,URL,token,{})
+                self.stop_voice();voice.toggle(self.voice_button,self.status,actor,line,URL,token,{})
             else:self.status.setText("尚未配置 AI 邀请码，暂时仅显示文字。")
 
     def send(self):
@@ -152,7 +175,7 @@ class DailyChat(QWidget):
         if not text or self.blocked():return
         if self.transport is request_reply and not (self.token() or chat_keys.read() or chat_keys.read("package")):
             if not chat_keys.configure(self):return
-        self.entry.clear();self.log.appendPlainText("你："+text)
+        self.entry.clear()
         self.ask(text,False)
 
     def ask(self,text,auto):
@@ -164,14 +187,23 @@ class DailyChat(QWidget):
                 return
         self.seq+=1;seq=self.seq;self.busy=True
         history=(self.history+[["你",text]])[-9:]
-        if not auto:self.history=history;self.stop_voice();self.status.setText("一二正在想…")
+        choice=self.recipient.currentText()
+        target="auto" if auto or choice=="自动" else choice
+        if not auto:
+            self.stop_voice();self.status.setText("正在想…");self.record("你",text)
         def work():
-            try:line,err=self.transport(token,"一二",history)
+            actor=target
+            try:
+                if self.transport is request_reply:
+                    actor,line,err=window_reply(token,target,history,proactive=auto)
+                else:
+                    if actor=="auto":actor=choose_actor(history,auto)
+                    line,err=self.transport(token,actor,history)
             except Exception:line,err="","network"
-            self.finished.emit(seq,line,err,auto)
+            self.finished.emit(seq,line,err,auto,actor)
         threading.Thread(target=work,daemon=True).start()
 
-    def accept(self,seq,line,err,auto):
+    def accept(self,seq,line,err,auto,actor="一二"):
         if seq!=self.seq:return
         self.busy=False
         if self.blocked():return
@@ -179,4 +211,4 @@ class DailyChat(QWidget):
         if err:
             if not auto:self.status.setText(ERRORS.get(err,"暂时连不上，稍后再试。"))
             return
-        self.show_line(line)
+        self.show_line(line,actor)
