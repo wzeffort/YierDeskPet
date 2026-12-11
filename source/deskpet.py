@@ -939,7 +939,7 @@ class PetWindow(QWidget):
 
     # ---------------- 气泡 ----------------
     def on_clip_text(self, text):
-        if self.daily_chat.isActiveWindow():return
+        if self.daily_chat.isVisible() and self.daily_chat.isActiveWindow():return
         if self.period_clock() in REST_PERIODS:
             return
         if self.quiet_mode or self.next_line_at is not None or not INPUT["clipboard_enabled"]:
@@ -949,7 +949,7 @@ class PetWindow(QWidget):
         self.bubble.popup(text, cx, p.y() - 6)
 
     def on_typed_text(self, text):
-        if self.daily_chat.isActiveWindow():return
+        if self.daily_chat.isVisible() and self.daily_chat.isActiveWindow():return
         if self.period_clock() in REST_PERIODS:
             return
         if (self.chat and self.chat.isVisible() and self.chat.isActiveWindow()) or time.time() < self.speech_until:
@@ -966,7 +966,7 @@ class PetWindow(QWidget):
         self.pulse_mouse()
 
     def on_key_tap(self):
-        if self.daily_chat.isActiveWindow():return
+        if self.daily_chat.isVisible() and self.daily_chat.isActiveWindow():return
         if self.invisible:return
         if self.period_clock() in REST_PERIODS:
             return
